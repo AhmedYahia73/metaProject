@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\api\admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Sale;
 use App\Models\User;
 use App\Models\WhatsItem;
 use App\Services\MetaWhatsAppService;
@@ -29,7 +30,8 @@ class UserController extends Controller
      * @queryParam per_page integer Number of users per page (default: 15). Example: 15
      * @queryParam role string Filter users by role (admin, user). Example: user
      * @queryParam phone_status string Filter by phone status. Example: active
-     * @queryParam search string Search in restaurant name, phone, name, or email. Example: Ahmed
+     * @queryParam sales_id integer Filter users by sales ID. Example: 1
+     * @queryParam search string Search in restaurant name, phone, name, email, owner name, or owner phone. Example: Ahmed
      * @queryParam paginate boolean Whether to paginate the results (default: true). Example: true
      */
     public function index(Request $request): JsonResponse
@@ -38,6 +40,7 @@ class UserController extends Controller
             'page' => 'sometimes|integer|min:1',
             'per_page' => 'sometimes|integer|min:1|max:100',
             'phone_status' => 'sometimes|string|max:50',
+            'sales_id' => 'sometimes|integer|exists:sales,id',
             'search' => 'sometimes|string|max:255',
             'paginate' => 'sometimes|boolean',
             'from' => 'sometimes|date',
@@ -61,11 +64,14 @@ class UserController extends Controller
                     });
                 });
             }, 'total_tokens')
-            ->with(['whatsItems' => function ($q) use ($startDate, $endDate) {
-                $q->withSum(['dailyTokens as total_tokens' => function ($d) use ($startDate, $endDate) {
-                    $this->filterDailyTokensDate($d, $startDate, $endDate);
-                }], 'tokens');
-            }])
+            ->with([
+                'sale:id,name',
+                'whatsItems' => function ($q) use ($startDate, $endDate) {
+                    $q->withSum(['dailyTokens as total_tokens' => function ($d) use ($startDate, $endDate) {
+                        $this->filterDailyTokensDate($d, $startDate, $endDate);
+                    }], 'tokens');
+                },
+            ])
             ->where('role', 'user');
 
         // Optional filter by phone status (e.g., ?phone_status=active)
@@ -75,6 +81,11 @@ class UserController extends Controller
             });
         }
 
+        // Optional filter by sales representative
+        if ($request->filled('sales_id')) {
+            $query->where('sales_id', $request->integer('sales_id'));
+        }
+
         // Optional search
         if ($request->filled('search')) {
             $search = $request->search;
@@ -82,7 +93,9 @@ class UserController extends Controller
                 $q->where('restuarant_name', 'like', "%{$search}%")
                     ->orWhere('phone', 'like', "%{$search}%")
                     ->orWhere('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('email', 'like', "%{$search}%")
+                    ->orWhere('owner_name', 'like', "%{$search}%")
+                    ->orWhere('owner_phone', 'like', "%{$search}%");
             });
         }
 
@@ -128,6 +141,23 @@ class UserController extends Controller
         return response()->json($response);
     }
 
+    /**
+     * Return a simple list of active sales (id and name only) for selection in user forms.
+     */
+    public function salesList(): JsonResponse
+    {
+        $sales = Sale::query()
+            ->where('status', true)
+            ->select('id', 'name')
+            ->latest()
+            ->get();
+
+        return response()->json([
+            'status' => true,
+            'data' => $sales,
+        ]);
+    }
+
     public function admins(Request $request): JsonResponse
     {
         return app(AdminController::class)->index($request);
@@ -144,6 +174,9 @@ class UserController extends Controller
             'restuarant_name' => 'required|string|max:255',
             'name' => 'sometimes|nullable|string|max:255',
             'email' => 'sometimes|nullable|email|max:255|unique:users,email',
+            'sales_id' => 'sometimes|nullable|integer|exists:sales,id',
+            'owner_name' => 'sometimes|nullable|string|max:255',
+            'owner_phone' => 'sometimes|nullable|string|max:50',
             'auto_request_code' => 'sometimes|boolean',
             'code_method' => 'sometimes|in:SMS,VOICE',
         ]);
@@ -208,6 +241,9 @@ class UserController extends Controller
             'restuarant_name' => $validated['restuarant_name'],
             'name' => $validated['name'],
             'email' => $validated['email'] ?? null,
+            'sales_id' => $validated['sales_id'] ?? null,
+            'owner_name' => $validated['owner_name'] ?? null,
+            'owner_phone' => $validated['owner_phone'] ?? null,
             'role' => 'user',
         ]);
 
@@ -220,7 +256,7 @@ class UserController extends Controller
             'phone_status' => 'pending_otp',
         ]);
 
-        $user->load('whatsItems');
+        $user->load(['whatsItems', 'sale:id,name']);
 
         return response()->json([
             'status' => true,
@@ -243,7 +279,7 @@ class UserController extends Controller
             ], Response::HTTP_NOT_FOUND);
         }
 
-        $user->load(['whatsItems', 'messengerAccounts']);
+        $user->load(['whatsItems', 'messengerAccounts', 'sale:id,name']);
 
         return response()->json([
             'status' => true,
@@ -269,6 +305,9 @@ class UserController extends Controller
             'restuarant_name' => 'sometimes|required|string|max:255',
             'name' => 'sometimes|nullable|string|max:255',
             'email' => 'sometimes|nullable|email|max:255|unique:users,email,'.$user->id,
+            'sales_id' => 'sometimes|nullable|integer|exists:sales,id',
+            'owner_name' => 'sometimes|nullable|string|max:255',
+            'owner_phone' => 'sometimes|nullable|string|max:50',
             'phone_status' => 'sometimes|in:pending_otp,verified,active',
         ]);
 
@@ -294,7 +333,7 @@ class UserController extends Controller
         return response()->json([
             'status' => true,
             'message' => 'User updated successfully.',
-            'data' => $user->fresh()->load('whatsItems'),
+            'data' => $user->fresh()->load(['whatsItems', 'sale:id,name']),
         ]);
     }
 

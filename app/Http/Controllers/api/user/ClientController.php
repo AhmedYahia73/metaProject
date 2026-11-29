@@ -3,10 +3,9 @@
 namespace App\Http\Controllers\api\user;
 
 use App\Http\Controllers\Controller;
-use App\Jobs\SendClientBulkMessagesJob;
 use App\Models\Client;
 use App\Models\WhatsItem;
-use Carbon\Carbon;
+use App\Services\BroadcastCampaignTracker;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -94,6 +93,11 @@ class ClientController extends Controller
             'whats_number' => 'sometimes|required|string|max:50',
         ]);
 
+        if (isset($validated['whats_number']) && $validated['whats_number'] !== $client->whats_number) {
+            $validated['has_valid_whatsapp'] = true;
+            $validated['whatsapp_invalid_reason'] = null;
+        }
+
         $client->update($validated);
 
         return response()->json([
@@ -126,7 +130,7 @@ class ClientController extends Controller
     /**
      * Send bulk WhatsApp template messages to selected clients.
      */
-    public function sendMessages(Request $request): JsonResponse
+    public function sendMessages(Request $request, BroadcastCampaignTracker $tracker): JsonResponse
     {
         $user = $request->user();
 
@@ -137,16 +141,7 @@ class ClientController extends Controller
             'msg' => 'required|string',
         ]);
 
-        // 1. Verify WhatsItem belongs to the authenticated user
-        $whatsItem = WhatsItem::where('user_id', $user->id)->find($validated['whats_item_id']);
-        if (! $whatsItem) {
-            return response()->json([
-                'status' => false,
-                'message' => 'WhatsApp item not found or does not belong to you.',
-            ], Response::HTTP_FORBIDDEN);
-        }
-
-        // 2. Verify all clients belong to the authenticated user
+        // 1. Verify all clients belong to the authenticated user
         $clientIds = array_values(array_unique($validated['client_ids']));
         $clients = Client::where('user_id', $user->id)
             ->whereIn('id', $clientIds)
@@ -159,54 +154,39 @@ class ClientController extends Controller
             ], Response::HTTP_FORBIDDEN);
         }
 
-        // 3. Verify date range: now must be between or equal to t_start_date and t_end_date
-        $today = Carbon::today()->toDateString();
-        if (empty($whatsItem->t_start_date) || empty($whatsItem->t_end_date)) {
-            return response()->json([
-                'status' => false,
-                'message' => 'WhatsApp item does not have an active template package date range.',
-            ], Response::HTTP_UNPROCESSABLE_ENTITY);
-        }
-
-        if ($whatsItem->t_start_date->toDateString() > $today || $whatsItem->t_end_date->toDateString() < $today) {
-            return response()->json([
-                'status' => false,
-                'message' => 'The template package has expired or is not yet active for this WhatsApp number.',
-            ], Response::HTTP_UNPROCESSABLE_ENTITY);
-        }
-
-        // 4. Verify message quota: WhatsItem.t_msg_number >= count of clients
+        // 2. Verify WhatsItem ownership, active template date range, and message quota
         $clientsCount = $clients->count();
-        if ((int) $whatsItem->t_msg_number < $clientsCount) {
-            return response()->json([
-                'status' => false,
-                'message' => "Insufficient template message balance. Available: {$whatsItem->t_msg_number}, Required: {$clientsCount}.",
-            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        $whatsItemOrError = $tracker->validateWhatsItemForDispatch($user, (int) $validated['whats_item_id'], $clientsCount);
+        if ($whatsItemOrError instanceof JsonResponse) {
+            return $whatsItemOrError;
         }
 
-        // 5. Dispatch background job
+        /** @var WhatsItem $whatsItem */
+        $whatsItem = $whatsItemOrError;
+
+        // 3. Create tracked campaign & dispatch background job
         Log::info('ClientController: User requested bulk message dispatch to clients', [
             'user_id' => $user->id,
             'whats_item_id' => $whatsItem->id,
             'client_count' => $clientsCount,
         ]);
 
-        SendClientBulkMessagesJob::dispatch(
-            $whatsItem->id,
-            $clients->pluck('id')->all(),
-            $validated['msg']
-        );
-
+        $campaign = $tracker->createAndDispatch($user, $whatsItem, $clients, $validated['msg']);
         $chunksCount = (int) ceil($clientsCount / 20);
 
         return response()->json([
             'status' => true,
             'message' => "Bulk message queued successfully for {$clientsCount} client(s) across {$chunksCount} batch(es).",
             'data' => [
+                'campaign_id' => $campaign->id,
                 'total_clients' => $clientsCount,
                 'batches_count' => $chunksCount,
                 'whats_item_id' => $whatsItem->id,
                 'available_t_msg_number' => (int) $whatsItem->t_msg_number,
+                'realtime' => [
+                    'channel' => "user.{$user->id}.campaigns",
+                    'event' => 'campaign.status.updated',
+                ],
             ],
         ], Response::HTTP_ACCEPTED);
     }

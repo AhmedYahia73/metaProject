@@ -18,7 +18,8 @@ class SendClientBulkMessagesJob implements ShouldQueue
     public function __construct(
         public int $whatsItemId,
         public array $clientIds,
-        public string $message
+        public string $message,
+        public ?int $campaignId = null
     ) {}
 
     /**
@@ -29,6 +30,7 @@ class SendClientBulkMessagesJob implements ShouldQueue
         $chunks = array_chunk($this->clientIds, 20);
 
         Log::info('SendClientBulkMessagesJob: Dispatching chunks', [
+            'campaign_id' => $this->campaignId,
             'whats_item_id' => $this->whatsItemId,
             'total_clients' => count($this->clientIds),
             'total_chunks' => count($chunks),
@@ -41,7 +43,8 @@ class SendClientBulkMessagesJob implements ShouldQueue
             $job = new SendClientMessageChunkJob(
                 $this->whatsItemId,
                 $chunk,
-                $this->message
+                $this->message,
+                $this->campaignId
             );
 
             if ($delayMinutes > 0) {

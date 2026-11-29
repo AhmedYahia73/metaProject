@@ -21,7 +21,21 @@ class Client extends Model
         'user_id',
         'name',
         'whats_number',
+        'has_valid_whatsapp',
+        'whatsapp_invalid_reason',
     ];
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'has_valid_whatsapp' => 'boolean',
+        ];
+    }
 
     /**
      * Get the user that owns the client.

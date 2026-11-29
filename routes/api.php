@@ -26,6 +26,7 @@ use App\Http\Controllers\api\PaymobCallbackController;
 use App\Http\Controllers\api\StoreWebhookController;
 use App\Http\Controllers\api\TelegramWebhookController;
 use App\Http\Controllers\api\TikTokWebhookController;
+use App\Http\Controllers\api\user\CampaignController;
 use App\Http\Controllers\api\user\ChatController;
 use App\Http\Controllers\api\user\ClientController;
 use App\Http\Controllers\api\user\EcommerceOrderController;
@@ -258,6 +259,11 @@ Route::prefix('user')->group(function () {
         // Clients Management
         Route::post('clients/send-messages', [ClientController::class, 'sendMessages']);
         Route::apiResource('clients', ClientController::class);
+
+        // Broadcast Campaigns Tracking & Retries
+        Route::get('campaigns', [CampaignController::class, 'index']);
+        Route::get('campaigns/{campaign}', [CampaignController::class, 'show']);
+        Route::post('campaigns/{campaign}/retry-failed', [CampaignController::class, 'retryFailed']);
     });
 });
 
@@ -322,6 +328,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'admin'])->group(function ()
     Route::apiResource('admins', AdminController::class);
 
     // Users / Restaurants Management (Automatic role: user) & Meta WhatsApp Onboarding
+    Route::get('users/sales', [UserController::class, 'salesList']);
     Route::post('users/{user}/request-code', [UserController::class, 'requestCode']);
     Route::post('users/{user}/verify-and-register', [UserController::class, 'verifyAndRegister']);
     Route::get('users/{user}/meta-status', [UserController::class, 'syncMetaStatus']);

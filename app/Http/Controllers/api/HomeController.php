@@ -18,6 +18,7 @@ use App\Models\Order;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\WhatsItem;
+use App\Services\BroadcastCampaignTracker;
 use App\Services\EcommerceStoreService;
 use App\Services\MetaPageTokenService;
 use App\Services\MetaWhatsAppService;
@@ -169,39 +170,57 @@ class HomeController extends Controller
             }
 
             // 3. Intercept Meta delivery status callbacks (sent, delivered, read, failed)
-            $statusUpdate = data_get($data, 'entry.0.changes.0.value.statuses.0');
-            if ($statusUpdate) {
-                $statusName = $statusUpdate['status'] ?? 'unknown';
-                $recipientId = $statusUpdate['recipient_id'] ?? 'unknown';
-                $wamid = $statusUpdate['id'] ?? 'unknown';
-                $statusErrors = $statusUpdate['errors'] ?? [];
+            $statuses = data_get($data, 'entry.0.changes.0.value.statuses', []);
+            if (is_array($statuses) && ! empty($statuses)) {
+                $campaignTracker = app(BroadcastCampaignTracker::class);
 
-                if ($statusName === 'failed' || ! empty($statusErrors)) {
-                    Log::error("MetaWhatsApp Message Delivery FAILED: [{$statusName}] for [{$recipientId}] (wamid: {$wamid})", [
-                        'status' => $statusName,
-                        'recipient' => $recipientId,
-                        'wamid' => $wamid,
-                        'errors' => $statusErrors,
-                        'raw' => $statusUpdate,
-                    ]);
+                foreach ($statuses as $statusUpdate) {
+                    $statusName = (string) ($statusUpdate['status'] ?? 'unknown');
+                    $recipientId = (string) ($statusUpdate['recipient_id'] ?? 'unknown');
+                    $wamid = (string) ($statusUpdate['id'] ?? 'unknown');
+                    $statusErrors = is_array($statusUpdate['errors'] ?? null) ? $statusUpdate['errors'] : [];
+                    $cachedRecipientId = null;
 
-                    $broadcastMeta = Cache::pull("broadcast_wamid_{$wamid}");
-                    if (is_array($broadcastMeta) && ! empty($broadcastMeta['whats_item_id'])) {
-                        WhatsItem::withoutEvents(function () use ($broadcastMeta) {
-                            WhatsItem::whereKey($broadcastMeta['whats_item_id'])->increment('t_msg_number');
-                        });
-
-                        if (! empty($broadcastMeta['msg_send_id'])) {
-                            MsgSend::whereKey($broadcastMeta['msg_send_id'])->delete();
-                        }
-
-                        Log::warning("MetaWhatsApp Webhook: Refunded t_msg_number for WhatsItem #{$broadcastMeta['whats_item_id']} due to async delivery failure", [
-                            'whats_item_id' => $broadcastMeta['whats_item_id'],
+                    if ($statusName === 'failed' || ! empty($statusErrors)) {
+                        Log::error("MetaWhatsApp Message Delivery FAILED: [{$statusName}] for [{$recipientId}] (wamid: {$wamid})", [
+                            'status' => $statusName,
+                            'recipient' => $recipientId,
                             'wamid' => $wamid,
+                            'errors' => $statusErrors,
+                            'raw' => $statusUpdate,
                         ]);
+
+                        $broadcastMeta = Cache::pull("broadcast_wamid_{$wamid}");
+                        if (is_array($broadcastMeta)) {
+                            $cachedRecipientId = isset($broadcastMeta['campaign_recipient_id'])
+                                ? (int) $broadcastMeta['campaign_recipient_id']
+                                : null;
+
+                            if (! empty($broadcastMeta['whats_item_id'])) {
+                                WhatsItem::withoutEvents(function () use ($broadcastMeta) {
+                                    WhatsItem::whereKey($broadcastMeta['whats_item_id'])->increment('t_msg_number');
+                                });
+
+                                if (! empty($broadcastMeta['msg_send_id'])) {
+                                    MsgSend::whereKey($broadcastMeta['msg_send_id'])->delete();
+                                }
+
+                                Log::warning("MetaWhatsApp Webhook: Refunded t_msg_number for WhatsItem #{$broadcastMeta['whats_item_id']} due to async delivery failure", [
+                                    'whats_item_id' => $broadcastMeta['whats_item_id'],
+                                    'wamid' => $wamid,
+                                ]);
+                            }
+                        }
+                    } else {
+                        Log::info("MetaWhatsApp Message Delivery Status: [{$statusName}] for [{$recipientId}] (wamid: {$wamid})");
+
+                        $broadcastMeta = Cache::get("broadcast_wamid_{$wamid}");
+                        if (is_array($broadcastMeta) && ! empty($broadcastMeta['campaign_recipient_id'])) {
+                            $cachedRecipientId = (int) $broadcastMeta['campaign_recipient_id'];
+                        }
                     }
-                } else {
-                    Log::info("MetaWhatsApp Message Delivery Status: [{$statusName}] for [{$recipientId}] (wamid: {$wamid})");
+
+                    $campaignTracker->handleWebhookStatus($wamid, $statusName, $statusErrors, $cachedRecipientId);
                 }
 
                 return response()->json(['status' => 'status_logged'], Response::HTTP_OK);
