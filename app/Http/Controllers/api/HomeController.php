@@ -211,8 +211,34 @@ class HomeController extends Controller
                                 ]);
                             }
                         }
+
+                        $orderConfirmMeta = Cache::pull("order_confirm_wamid_{$wamid}");
+                        if (is_array($orderConfirmMeta)) {
+                            Log::warning('MetaWhatsApp Webhook: Order confirmation template failed delivery; order_msg not deducted', [
+                                'whats_item_id' => $orderConfirmMeta['whats_item_id'] ?? null,
+                                'order_id' => $orderConfirmMeta['order_id'] ?? null,
+                                'wamid' => $wamid,
+                                'errors' => $statusErrors,
+                            ]);
+                        }
                     } else {
                         Log::info("MetaWhatsApp Message Delivery Status: [{$statusName}] for [{$recipientId}] (wamid: {$wamid})");
+
+                        if (in_array($statusName, ['sent', 'delivered', 'read'], true)) {
+                            $orderConfirmMeta = Cache::pull("order_confirm_wamid_{$wamid}");
+                            if (is_array($orderConfirmMeta) && ! empty($orderConfirmMeta['whats_item_id'])) {
+                                WhatsItem::withoutEvents(function () use ($orderConfirmMeta) {
+                                    WhatsItem::whereKey($orderConfirmMeta['whats_item_id'])
+                                        ->where('order_msg', '>', 0)
+                                        ->decrement('order_msg');
+                                });
+
+                                Log::info("MetaWhatsApp Webhook: Deducted 1 order_msg for WhatsItem #{$orderConfirmMeta['whats_item_id']} after [{$statusName}] confirmation", [
+                                    'order_id' => $orderConfirmMeta['order_id'] ?? null,
+                                    'wamid' => $wamid,
+                                ]);
+                            }
+                        }
 
                         $broadcastMeta = Cache::get("broadcast_wamid_{$wamid}");
                         if (is_array($broadcastMeta) && ! empty($broadcastMeta['campaign_recipient_id'])) {
@@ -4032,12 +4058,8 @@ class HomeController extends Controller
             body: $replyText,
         );
 
-        // Record bot message in Chat
+        // Record bot message in Chat (replies to order confirmation template do not deduct any message quota)
         $this->recordBotChat($restaurant, $whatsItem, $senderPhone, $replyText);
-
-        if ((int) $whatsItem->msg_number > 0) {
-            $whatsItem->decrement('msg_number');
-        }
 
         return response()->json([
             'status' => 'order_edit_processed',
@@ -4079,10 +4101,6 @@ class HomeController extends Controller
         );
 
         $this->recordBotChat($restaurant, $whatsItem, $senderPhone, $replyText);
-
-        if ((int) $whatsItem->msg_number > 0) {
-            $whatsItem->decrement('msg_number');
-        }
 
         return response()->json([
             'status' => 'order_confirmed_from_edit',

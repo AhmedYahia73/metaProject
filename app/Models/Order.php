@@ -90,15 +90,40 @@ class Order extends Model
 
                 if ($target) {
                     $update = [];
-                    if (empty($target->start_date) && ! empty($order->from)) {
-                        $update['start_date'] = $order->from;
+                    $isConfirmationOrder = $order->package?->type === 'confirmation_order';
+
+                    if ($isConfirmationOrder && $target instanceof WhatsItem) {
+                        if (empty($target->order_start_date) && ! empty($order->from)) {
+                            $update['order_start_date'] = $order->from;
+                        }
+                        if (empty($target->order_end_date) && ! empty($order->to)) {
+                            $update['order_end_date'] = $order->to;
+                        }
+                        if ($target->order_msg <= 0 && $order->msgs > 0) {
+                            $update['order_msg'] = $order->msgs;
+                        }
+                    } elseif ($order->is_template && $target instanceof WhatsItem) {
+                        if (empty($target->t_start_date) && ! empty($order->from)) {
+                            $update['t_start_date'] = $order->from;
+                        }
+                        if (empty($target->t_end_date) && ! empty($order->to)) {
+                            $update['t_end_date'] = $order->to;
+                        }
+                        if ($target->t_msg_number <= 0 && $order->msgs > 0) {
+                            $update['t_msg_number'] = $order->msgs;
+                        }
+                    } else {
+                        if (empty($target->start_date) && ! empty($order->from)) {
+                            $update['start_date'] = $order->from;
+                        }
+                        if (empty($target->end_date) && ! empty($order->to)) {
+                            $update['end_date'] = $order->to;
+                        }
+                        if ($target->msg_number <= 0 && $order->msgs > 0) {
+                            $update['msg_number'] = $order->msgs;
+                        }
                     }
-                    if (empty($target->end_date) && ! empty($order->to)) {
-                        $update['end_date'] = $order->to;
-                    }
-                    if ($target->msg_number <= 0 && $order->msgs > 0) {
-                        $update['msg_number'] = $order->msgs;
-                    }
+
                     if (! empty($update)) {
                         $target->update($update);
                     }

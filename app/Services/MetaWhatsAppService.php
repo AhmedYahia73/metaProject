@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\EcommerceOrder;
 use App\Models\MsgSend;
 use App\Models\WhatsItem;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -892,8 +893,11 @@ class MetaWhatsAppService
                 $wamid = $response->json('messages.0.id');
                 $order->update(['meta_message_id' => $wamid]);
 
-                if ($whatsItem->msg_number > 0) {
-                    $whatsItem->decrement('msg_number');
+                if (! empty($wamid)) {
+                    Cache::put("order_confirm_wamid_{$wamid}", [
+                        'whats_item_id' => $whatsItem->id,
+                        'order_id' => $order->id,
+                    ], now()->addHours(24));
                 }
 
                 if ($whatsItem->user_id) {
@@ -937,8 +941,11 @@ class MetaWhatsAppService
                     $wamid = $fallbackResponse->json('messages.0.id');
                     $order->update(['meta_message_id' => $wamid]);
 
-                    if ($whatsItem->msg_number > 0) {
-                        $whatsItem->decrement('msg_number');
+                    if (! empty($wamid)) {
+                        Cache::put("order_confirm_wamid_{$wamid}", [
+                            'whats_item_id' => $whatsItem->id,
+                            'order_id' => $order->id,
+                        ], now()->addHours(24));
                     }
 
                     if ($whatsItem->user_id) {

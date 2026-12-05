@@ -154,7 +154,8 @@ class HomeController extends Controller
         $whats_packages = Package::with(['discount', 'tax'])
             ->where(function ($query) {
                 $query->where('type', 'all')
-                    ->orWhere('type', 'whats');
+                    ->orWhere('type', 'whats')
+                    ->orWhere('type', 'confirmation_order');
             })
             ->latest()
             ->get()

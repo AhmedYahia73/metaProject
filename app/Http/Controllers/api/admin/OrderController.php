@@ -571,7 +571,14 @@ class OrderController extends Controller
             $msgsToAdd = $order->msgs ?: (int) $package->msg_number;
 
             if ($whatsItem) {
-                if ($order->is_template) {
+                $isConfirmationOrder = $package->type === 'confirmation_order';
+                if ($isConfirmationOrder) {
+                    $whatsItemUpdate = [
+                        'order_start_date' => $fromDate->toDateString(),
+                        'order_end_date' => $toDate->toDateString(),
+                        'phone_status' => 'active',
+                    ];
+                } elseif ($order->is_template) {
                     $whatsItemUpdate = [
                         't_start_date' => $fromDate->toDateString(),
                         't_end_date' => $toDate->toDateString(),
@@ -602,27 +609,34 @@ class OrderController extends Controller
                     $whatsItemUpdate['ai_file'] = $request->input('ai_file');
                 }
 
-                if ($order->is_template) {
+                if ($isConfirmationOrder) {
+                    $whatsItemUpdate['order_msg'] = ((int) $whatsItem->order_msg) + $msgsToAdd;
+                } elseif ($order->is_template) {
                     $whatsItemUpdate['t_msg_number'] = ((int) $whatsItem->t_msg_number) + $msgsToAdd;
                 } else {
                     $whatsItemUpdate['msg_number'] = ((int) $whatsItem->msg_number) + $msgsToAdd;
                 }
                 $whatsItem->update($whatsItemUpdate);
 
+                $freshItem = $whatsItem->fresh();
                 $activationResult = [
                     'whats_item_id' => $whatsItem->id,
                     'phone' => $whatsItem->phone,
                     'whatsapp_msgs_added' => $msgsToAdd,
                     'is_template' => (bool) $order->is_template,
-                    'msg_number' => $whatsItem->fresh()->msg_number,
-                    't_msg_number' => $whatsItem->fresh()->t_msg_number,
-                    'start_date' => $whatsItem->fresh()->start_date?->toDateString(),
-                    'end_date' => $whatsItem->fresh()->end_date?->toDateString(),
-                    't_start_date' => $whatsItem->fresh()->t_start_date?->toDateString(),
-                    't_end_date' => $whatsItem->fresh()->t_end_date?->toDateString(),
-                    'ai_context' => $whatsItem->fresh()->ai_context,
-                    'ai_file' => $whatsItem->fresh()->ai_file,
-                    'website_url' => $whatsItem->fresh()->website_url,
+                    'is_confirmation_order' => $isConfirmationOrder,
+                    'msg_number' => $freshItem->msg_number,
+                    't_msg_number' => $freshItem->t_msg_number,
+                    'order_msg' => $freshItem->order_msg,
+                    'start_date' => $freshItem->start_date?->toDateString(),
+                    'end_date' => $freshItem->end_date?->toDateString(),
+                    't_start_date' => $freshItem->t_start_date?->toDateString(),
+                    't_end_date' => $freshItem->t_end_date?->toDateString(),
+                    'order_start_date' => $freshItem->order_start_date?->toDateString(),
+                    'order_end_date' => $freshItem->order_end_date?->toDateString(),
+                    'ai_context' => $freshItem->ai_context,
+                    'ai_file' => $freshItem->ai_file,
+                    'website_url' => $freshItem->website_url,
                 ];
             } else {
                 $activationResult = [

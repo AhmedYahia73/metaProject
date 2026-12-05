@@ -119,13 +119,13 @@ class StoreWebhookController extends Controller
             ], Response::HTTP_OK);
         }
 
-        // 2. Check if account has active subscription with remaining messages
-        if (! $whatsItem->hasActiveSubscription()) {
-            Log::warning("StoreWebhook: WhatsItem #{$whatsItem->id} does not have an active subscription or messages are depleted.");
+        // 2. Check if account has active order confirmation package with remaining order_msg
+        if (! $whatsItem->hasActiveOrderConfirmationPackage()) {
+            Log::warning("StoreWebhook: WhatsItem #{$whatsItem->id} does not have an active order confirmation package or order_msg quota is depleted.");
 
             return response()->json([
                 'status' => 'limit_exceeded',
-                'message' => 'No active subscription or message quota depleted.',
+                'message' => 'No active order confirmation package or message quota depleted.',
             ], Response::HTTP_OK);
         }
 

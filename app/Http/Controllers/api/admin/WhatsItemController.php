@@ -578,7 +578,14 @@ class WhatsItemController extends Controller
             ? (bool) $validated['is_template']
             : (bool) $package->is_template;
 
-        if ($isTemplate) {
+        if ($package->type === 'confirmation_order') {
+            $whatsItem->update([
+                'phone_status' => 'active',
+                'order_start_date' => $fromDate->toDateString(),
+                'order_end_date' => $toDate->toDateString(),
+                'order_msg' => ((int) $whatsItem->order_msg) + $msgs,
+            ]);
+        } elseif ($isTemplate) {
             $whatsItem->update([
                 'phone_status' => 'active',
                 't_start_date' => $fromDate->toDateString(),

@@ -41,7 +41,8 @@ class WhatsPagesController extends Controller
         $whats_packages = Package::with(['discount', 'tax'])
             ->where(function ($query) {
                 $query->where('type', 'all')
-                    ->orWhere('type', 'whats');
+                    ->orWhere('type', 'whats')
+                    ->orWhere('type', 'confirmation_order');
             })
             ->latest()
             ->get()
@@ -671,7 +672,7 @@ class WhatsPagesController extends Controller
             'package_id' => [
                 'required',
                 Rule::exists('packages', 'id')->where(function ($query) {
-                    $query->whereIn('type', ['whats', 'all']);
+                    $query->whereIn('type', ['whats', 'all', 'confirmation_order']);
                 }),
             ],
             'android_link' => 'sometimes|nullable|string|max:500',

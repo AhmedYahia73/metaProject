@@ -374,7 +374,14 @@ trait paymob
             /** @var WhatsItem|null $whatsItem */
             $whatsItem = $order->whatsItem;
             if ($whatsItem) {
-                if ($order->is_template) {
+                if ($package?->type === 'confirmation_order') {
+                    $whatsItem->update([
+                        'phone_status' => 'active',
+                        'order_start_date' => $fromDate->toDateString(),
+                        'order_end_date' => $toDate->toDateString(),
+                        'order_msg' => ((int) $whatsItem->order_msg) + $msgsToAdd,
+                    ]);
+                } elseif ($order->is_template) {
                     $whatsItem->update([
                         'phone_status' => 'active',
                         't_start_date' => $fromDate->toDateString(),

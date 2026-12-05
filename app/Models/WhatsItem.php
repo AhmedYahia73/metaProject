@@ -41,12 +41,15 @@ class WhatsItem extends Model
         'user_data',
         'msg_number',
         't_msg_number',
+        'order_msg',
         'ai_context',
         'ai_file',
         'start_date',
         'end_date',
         't_start_date',
         't_end_date',
+        'order_start_date',
+        'order_end_date',
         'order_confirmation_enabled',
         'ecommerce_platform',
         'store_webhook_token',
@@ -80,10 +83,13 @@ class WhatsItem extends Model
             'phone_verified_at' => 'datetime',
             'msg_number' => 'integer',
             't_msg_number' => 'integer',
+            'order_msg' => 'integer',
             'start_date' => 'date',
             'end_date' => 'date',
             't_start_date' => 'date',
             't_end_date' => 'date',
+            'order_start_date' => 'date',
+            'order_end_date' => 'date',
             'order_confirmation_enabled' => 'boolean',
         ];
     }
@@ -252,6 +258,27 @@ class WhatsItem extends Model
             'total_msgs' => max(0, $available),
             'used_msgs' => 0,
         ];
+    }
+
+    /**
+     * Check whether this WhatsApp item has an active order confirmation package.
+     */
+    public function hasActiveOrderConfirmationPackage(): bool
+    {
+        if (! in_array($this->phone_status, ['verified', 'active'], true)) {
+            return false;
+        }
+
+        $today = Carbon::today()->toDateString();
+
+        if (! empty($this->order_start_date) && ! empty($this->order_end_date)) {
+            $isWithinDates = $this->order_start_date->toDateString() <= $today
+                && $this->order_end_date->toDateString() >= $today;
+
+            return $isWithinDates && ((int) $this->order_msg > 0);
+        }
+
+        return false;
     }
 
     /**
