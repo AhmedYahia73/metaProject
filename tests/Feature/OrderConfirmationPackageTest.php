@@ -54,7 +54,7 @@ test('confirmation_order package activates only order_msg and order dates on Wha
         ->and($whatsItem->hasActiveOrderConfirmationPackage())->toBeTrue();
 });
 
-test('order_msg is deducted only after Meta webhook confirms sent/delivered and not on failure', function () {
+test('order_msg is deducted only after Meta webhook confirms delivered/read and not on sent or failure', function () {
     $user = User::factory()->create();
     $whatsItem = WhatsItem::create([
         'user_id' => $user->id,
@@ -96,7 +96,7 @@ test('order_msg is deducted only after Meta webhook confirms sent/delivered and 
         ->and($whatsItem->fresh()->msg_number)->toBe(10)
         ->and(Cache::has('order_confirm_wamid_wamid.test123'))->toBeTrue();
 
-    // Simulate Meta webhook "sent" status -> deducts 1 from order_msg
+    // Simulate Meta webhook "sent" status -> should NOT deduct yet (message not delivered yet)
     $this->postJson('/api/web-hook', [
         'entry' => [[
             'changes' => [[
@@ -105,6 +105,25 @@ test('order_msg is deducted only after Meta webhook confirms sent/delivered and 
                     'statuses' => [[
                         'id' => 'wamid.test123',
                         'status' => 'sent',
+                        'recipient_id' => '201112223334',
+                    ]],
+                ],
+            ]],
+        ]],
+    ])->assertOk();
+
+    expect($whatsItem->fresh()->order_msg)->toBe(5)
+        ->and(Cache::has('order_confirm_wamid_wamid.test123'))->toBeTrue();
+
+    // Simulate Meta webhook "delivered" status -> now deducts 1 from order_msg
+    $this->postJson('/api/web-hook', [
+        'entry' => [[
+            'changes' => [[
+                'value' => [
+                    'metadata' => ['phone_number_id' => '999888777', 'display_phone_number' => '201000000002'],
+                    'statuses' => [[
+                        'id' => 'wamid.test123',
+                        'status' => 'delivered',
                         'recipient_id' => '201112223334',
                     ]],
                 ],

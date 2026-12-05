@@ -224,7 +224,7 @@ class HomeController extends Controller
                     } else {
                         Log::info("MetaWhatsApp Message Delivery Status: [{$statusName}] for [{$recipientId}] (wamid: {$wamid})");
 
-                        if (in_array($statusName, ['sent', 'delivered', 'read'], true)) {
+                        if (in_array($statusName, ['delivered', 'read'], true)) {
                             $orderConfirmMeta = Cache::pull("order_confirm_wamid_{$wamid}");
                             if (is_array($orderConfirmMeta) && ! empty($orderConfirmMeta['whats_item_id'])) {
                                 WhatsItem::withoutEvents(function () use ($orderConfirmMeta) {
